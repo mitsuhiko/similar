@@ -707,32 +707,27 @@ fn edit_is_before(a: &SideEdit, b: &SideEdit) -> bool {
 }
 
 fn boundary_before(edits: &[SideEdit], position: usize) -> usize {
-    let mut base_cursor = 0;
-    let mut side_cursor = 0;
-    for edit in edits {
-        if position < edit.base.start {
-            return side_cursor + position - base_cursor;
-        }
-        let side_at_start = side_cursor + edit.base.start - base_cursor;
-        if position == edit.base.start {
-            return side_at_start;
-        }
-        if position < edit.base.end {
-            return edit.side.start;
-        }
-        base_cursor = edit.base.end;
-        side_cursor = edit.side.end;
+    // Edits are in base order. Only the last edit starting before this
+    // boundary can cover it or determine its offset in the side.
+    let previous = edits.partition_point(|edit| edit.base.start < position);
+    let Some(edit) = edits[..previous].last() else {
+        return position;
+    };
+    if position < edit.base.end {
+        edit.side.start
+    } else {
+        edit.side.end + (position - edit.base.end)
     }
-    side_cursor + position - base_cursor
 }
 
 fn boundary_after_insertions(edits: &[SideEdit], position: usize) -> usize {
     let mut mapped = boundary_before(edits, position);
-    for edit in edits {
-        if edit.base.start > position {
-            break;
-        }
-        if edit.base.is_empty() && edit.base.start == position {
+    let first_at_boundary = edits.partition_point(|edit| edit.base.start < position);
+    for edit in edits[first_at_boundary..]
+        .iter()
+        .take_while(|edit| edit.base.start == position)
+    {
+        if edit.base.is_empty() {
             mapped = mapped.max(edit.side.end);
         }
     }
@@ -901,6 +896,17 @@ fn test_non_overlapping_changes_merge_cleanly() {
     );
     assert!(!merge.is_conflicted());
     assert_eq!(merge.to_string(), "ONE\ntwo\nthree\nFOUR\n");
+}
+
+#[test]
+fn test_projects_ranges_after_independent_insertions_and_deletions() {
+    let merge = TextMerge::from_lines(
+        "keep\nremove-a\ncenter\nremove-b\nlast\n",
+        "added\nkeep\ncenter\nremove-b\nlast\n",
+        "keep\nremove-a\ncenter\nlast\nextra\n",
+    );
+    assert!(!merge.is_conflicted());
+    assert_eq!(merge.to_string(), "added\nkeep\ncenter\nlast\nextra\n");
 }
 
 #[test]
