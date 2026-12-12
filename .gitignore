@@ -1,3 +1,5 @@
 /target
 /fuzz/findings
 Cargo.lock
+*.pending-snap
+*.snap.new
