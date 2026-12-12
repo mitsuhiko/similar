@@ -2,7 +2,7 @@
 
 All notable changes to similar are documented here.
 
-## Unreleased
+## 3.3.0
 
 * Added `TextDiffConfig::indent_heuristic` which positions ambiguous line
   insertions and deletions the way git's `--indent-heuristic` does, based on
@@ -18,6 +18,8 @@ All notable changes to similar are documented here.
   blocks (including re-indented ones), line updates, and split or merged
   lines instead of only deletions and insertions.  It is based on the BDiff
   paper (arXiv:2510.21094).
+* Avoided quadratic boundary projection in three-way merges by binary
+  searching the ordered edit list.  #107
 
 ## 3.2.1
 
