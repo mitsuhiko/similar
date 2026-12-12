@@ -471,6 +471,8 @@ fn capture_edits<T: DiffableStr + ?Sized>(
             base: op.old_range(),
             side: op.new_range(),
         };
+        // Adjacent ops are joined so that remaining edits are separated by
+        // unchanged lines. Boundary projection relies on this.
         let joins_previous = edits.last().is_some_and(|previous| {
             previous.base.end == edit.base.start && previous.side.end == edit.side.start
         });
@@ -706,37 +708,38 @@ fn edit_is_before(a: &SideEdit, b: &SideEdit) -> bool {
     }
 }
 
+/// Returns the index of the first edit that starts at or after `position`.
+///
+/// Edits produced by [`capture_edits`] are sorted by base position and are
+/// always separated by at least one unchanged base line, so this is a binary
+/// search and at most one edit can start at any given position.
+fn first_edit_at_or_after(edits: &[SideEdit], position: usize) -> usize {
+    edits.partition_point(|edit| edit.base.start < position)
+}
+
 fn boundary_before(edits: &[SideEdit], position: usize) -> usize {
-    let mut base_cursor = 0;
-    let mut side_cursor = 0;
-    for edit in edits {
-        if position < edit.base.start {
-            return side_cursor + position - base_cursor;
-        }
-        let side_at_start = side_cursor + edit.base.start - base_cursor;
-        if position == edit.base.start {
-            return side_at_start;
-        }
-        if position < edit.base.end {
-            return edit.side.start;
-        }
-        base_cursor = edit.base.end;
-        side_cursor = edit.side.end;
+    map_boundary(edits, first_edit_at_or_after(edits, position), position)
+}
+
+fn map_boundary(edits: &[SideEdit], index: usize, position: usize) -> usize {
+    // Only the last edit starting before this boundary can cover it or
+    // determine its offset in the side.
+    match index.checked_sub(1).map(|index| &edits[index]) {
+        None => position,
+        Some(edit) if position < edit.base.end => edit.side.start,
+        Some(edit) => edit.side.end + (position - edit.base.end),
     }
-    side_cursor + position - base_cursor
 }
 
 fn boundary_after_insertions(edits: &[SideEdit], position: usize) -> usize {
-    let mut mapped = boundary_before(edits, position);
-    for edit in edits {
-        if edit.base.start > position {
-            break;
+    let index = first_edit_at_or_after(edits, position);
+    let mapped = map_boundary(edits, index, position);
+    match edits.get(index) {
+        Some(edit) if edit.base.is_empty() && edit.base.start == position => {
+            mapped.max(edit.side.end)
         }
-        if edit.base.is_empty() && edit.base.start == position {
-            mapped = mapped.max(edit.side.end);
-        }
+        _ => mapped,
     }
-    mapped
 }
 
 fn project_range(edits: &[SideEdit], range: Range<usize>) -> Range<usize> {
@@ -901,6 +904,17 @@ fn test_non_overlapping_changes_merge_cleanly() {
     );
     assert!(!merge.is_conflicted());
     assert_eq!(merge.to_string(), "ONE\ntwo\nthree\nFOUR\n");
+}
+
+#[test]
+fn test_projects_ranges_after_independent_insertions_and_deletions() {
+    let merge = TextMerge::from_lines(
+        "keep\nremove-a\ncenter\nremove-b\nlast\n",
+        "added\nkeep\ncenter\nremove-b\nlast\n",
+        "keep\nremove-a\ncenter\nlast\nextra\n",
+    );
+    assert!(!merge.is_conflicted());
+    assert_eq!(merge.to_string(), "added\nkeep\ncenter\nlast\nextra\n");
 }
 
 #[test]
