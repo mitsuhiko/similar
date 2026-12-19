@@ -1410,7 +1410,7 @@ pub fn get_close_matches<'a, T: DiffableStr + ?Sized>(
 ) -> Vec<&'a T> {
     let mut matches = BinaryHeap::new();
     let seq1 = word.tokenize_chars();
-    let quick_ratio = QuickSeqRatio::new(&seq1);
+    let mut quick_ratio = QuickSeqRatio::new(&seq1);
 
     for &possibility in possibilities {
         let seq2 = possibility.tokenize_chars();
