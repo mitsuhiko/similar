@@ -56,7 +56,13 @@ fn lcs_len(a: &[u8], b: &[u8]) -> usize {
             .sum::<usize>();
         return common + equal;
     }
-    common + lcs_dp(a, b)
+    // `b` is the shorter side, so the limit above keeps it within 256 bytes.
+    common
+        + match b.len().div_ceil(64) {
+            2 => lcs_bit_parallel_wide::<2>(a, b),
+            3 => lcs_bit_parallel_wide::<3>(a, b),
+            _ => lcs_bit_parallel_wide::<4>(a, b),
+        }
 }
 
 /// Bit-parallel LCS length (Allison-Dix / Hyyrö) for `b` of at most 64
@@ -78,6 +84,29 @@ fn lcs_bit_parallel(a: &[u8], b: &[u8]) -> usize {
         v = v.wrapping_add(u) | v.wrapping_sub(u);
     }
     (!v & width_mask).count_ones() as usize
+}
+
+/// Like [`lcs_bit_parallel`] for `b` of at most `64 * W` bytes.
+fn lcs_bit_parallel_wide<const W: usize>(a: &[u8], b: &[u8]) -> usize {
+    debug_assert!(!b.is_empty() && b.len() <= 64 * W);
+    let mut masks = [[0u64; W]; 256];
+    for (word, chunk) in b.chunks(64).enumerate() {
+        for (idx, &c) in chunk.iter().enumerate() {
+            masks[c as usize][word] |= 1 << idx;
+        }
+    }
+    let mut v = [u64::MAX; W];
+    for &c in a {
+        let mut carry = false;
+        for (v, mask) in v.iter_mut().zip(&masks[c as usize]) {
+            let (sum, carry1) = v.overflowing_add(*v & mask);
+            let (sum, carry2) = sum.overflowing_add(carry as u64);
+            carry = carry1 | carry2;
+            *v = sum | (*v & !mask);
+        }
+    }
+    // Bits past the end of `b` never match, so they stay set.
+    v.iter().map(|v| v.count_zeros() as usize).sum()
 }
 
 /// Classic LCS dynamic program over a single row.
@@ -139,6 +168,12 @@ fn test_bit_parallel_matches_dp() {
             .map(|_| b"abcd"[random(4)])
             .collect::<alloc::vec::Vec<_>>();
         assert_eq!(lcs_bit_parallel(&a, &b), lcs_dp(&a, &b));
+        let b = (0..1 + random(256))
+            .map(|_| b"abcd"[random(4)])
+            .collect::<alloc::vec::Vec<_>>();
+        assert_eq!(lcs_bit_parallel_wide::<4>(&a, &b), lcs_dp(&a, &b));
+        let b = &b[..b.len().min(128)];
+        assert_eq!(lcs_bit_parallel_wide::<2>(&a, b), lcs_dp(&a, b));
     }
 }
 
