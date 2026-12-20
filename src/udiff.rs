@@ -265,8 +265,9 @@ impl<'diff, 'old, 'new, T: DiffableStr + ?Sized> UnifiedDiffHunk<'diff, 'old, 'n
                 writeln!(w, "{}", self.header())?;
             }
             write!(w, "{}", change.tag())?;
-            w.write_all(change.value().as_bytes())?;
-            if !self.diff.newline_terminated() {
+            let value = change.value().as_bytes();
+            w.write_all(value)?;
+            if !self.diff.newline_terminated() || value.last() == Some(&b'\r') {
                 writeln!(w)?;
             }
             if self.diff.newline_terminated() && change.missing_newline() {
@@ -288,7 +289,7 @@ where
                 writeln!(f, "{}", self.header())?;
             }
             write!(f, "{}{}", change.tag(), change.to_string_lossy())?;
-            if !self.diff.newline_terminated() {
+            if !self.diff.newline_terminated() || change.value().as_bytes().last() == Some(&b'\r') {
                 writeln!(f)?;
             }
             if self.diff.newline_terminated() && change.missing_newline() {
@@ -361,4 +362,22 @@ fn test_unified_diff_newline_hint() {
             .header("a.txt", "b.txt")
             .to_string()
     );
+}
+
+#[test]
+fn test_unified_diff_cr_line_endings() {
+    let diff = TextDiff::from_lines("a\ry\r", "a\rz\r");
+    let expected = "@@ -1,2 +1,2 @@\n a\r\n-y\r\n+z\r\n";
+    assert_eq!(diff.unified_diff().to_string(), expected);
+    let mut buf = Vec::new();
+    diff.unified_diff().to_writer(&mut buf).unwrap();
+    assert_eq!(buf, expected.as_bytes());
+
+    // A CR-terminated line followed by a line without a terminator.
+    let diff = TextDiff::from_lines("a\rb", "a\rc");
+    let expected = "@@ -1,2 +1,2 @@\n a\r\n-b\n\\ No newline at end of file\n+c\n\\ No newline at end of file\n";
+    assert_eq!(diff.unified_diff().to_string(), expected);
+    let mut buf = Vec::new();
+    diff.unified_diff().to_writer(&mut buf).unwrap();
+    assert_eq!(buf, expected.as_bytes());
 }

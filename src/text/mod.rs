@@ -1725,7 +1725,7 @@ fn test_regression_issue_37() {
     let mut output = diff.unified_diff();
     assert_eq!(
         output.context_radius(0).to_string(),
-        "@@ -1 +0,0 @@\n-\u{18}\n@@ -2,0 +2,2 @@\n+\n+\r"
+        "@@ -1 +0,0 @@\n-\u{18}\n@@ -2,0 +2,2 @@\n+\n+\r\n"
     );
 }
 
