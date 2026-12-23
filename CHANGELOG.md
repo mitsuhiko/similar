@@ -2,6 +2,12 @@
 
 All notable changes to similar are documented here.
 
+## Unreleased
+
+* Fixed `UnifiedDiff::to_writer` replacing bytes that are not valid UTF-8 with
+  the replacement character, which produced patches that do not apply.  The
+  original bytes are now written.
+
 ## 3.3.0
 
 * Added `TextDiffConfig::indent_heuristic` which positions ambiguous line

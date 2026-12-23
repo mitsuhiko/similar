@@ -198,7 +198,7 @@ impl<'diff, 'old, 'new, T: DiffableStr + ?Sized> UnifiedDiff<'diff, 'old, 'new, 
                 writeln!(w, "--- {}", old_file)?;
                 writeln!(w, "+++ {}", new_file)?;
             }
-            write!(w, "{}", hunk)?;
+            hunk.to_writer(&mut w)?;
         }
         Ok(())
     }
@@ -348,6 +348,25 @@ fn test_unified_diff() {
 fn test_empty_unified_diff() {
     let diff = TextDiff::from_lines("abc", "abc");
     assert_eq!(diff.unified_diff().header("a.txt", "b.txt").to_string(), "");
+}
+
+#[cfg(all(feature = "bytes", feature = "std"))]
+#[test]
+fn test_unified_diff_non_utf8() {
+    // Latin-1 encoded text which is not valid UTF-8.
+    let diff = TextDiff::from_lines(
+        &b"caf\xe9\nna\xefve\nd\xe9j\xe0"[..],
+        &b"caf\xe9\nnaive\nd\xe9j\xe0 vu"[..],
+    );
+    let expected = b"--- a.txt\n+++ b.txt\n@@ -1,3 +1,3 @@\n caf\xe9\n-na\xefve\n-d\xe9j\xe0\n\\ No newline at end of file\n+naive\n+d\xe9j\xe0 vu\n\\ No newline at end of file\n";
+    let mut udiff = diff.unified_diff();
+    udiff.header("a.txt", "b.txt");
+
+    // The writer keeps the original bytes, only the display is lossy.
+    let mut output = Vec::new();
+    udiff.to_writer(&mut output).unwrap();
+    assert_eq!(output, expected);
+    assert_eq!(udiff.to_string(), String::from_utf8_lossy(expected));
 }
 
 #[test]
