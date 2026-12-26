@@ -183,7 +183,7 @@ pub fn group_diff_ops(mut ops: Vec<DiffOp>, n: usize) -> Vec<Vec<DiffOp>> {
         {
             // End the current group and start a new one whenever
             // there is a large range with no changes.
-            if len > n * 2 {
+            if len > n.saturating_mul(2) {
                 pending_group.push(DiffOp::Equal {
                     old_index,
                     new_index,
@@ -465,5 +465,21 @@ fn test_myers_unbalanced_regressions() {
                 }
             )
         }));
+    }
+}
+
+#[test]
+fn test_group_diff_ops_huge_context_radius() {
+    let old = (0..21).collect::<Vec<_>>();
+    let mut new = old.clone();
+    new[10] = 100;
+    let ops = capture_diff_slices(Algorithm::Myers, &old, &new);
+    // A context radius larger than the input must keep everything in one
+    // group, even when `n * 2` would overflow `usize`.
+    for n in [usize::MAX, usize::MAX / 2 + 1, usize::MAX / 2] {
+        let groups = group_diff_ops(ops.clone(), n);
+        assert_eq!(groups.len(), 1, "n = {n}");
+        let covered: usize = groups[0].iter().map(|op| op.old_range().len()).sum();
+        assert_eq!(covered, old.len(), "n = {n}");
     }
 }
